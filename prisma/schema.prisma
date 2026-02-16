@@ -1,0 +1,189 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================
+// AUTH MODELS (NextAuth.js compatible)
+// ============================================
+
+model User {
+  id             String    @id @default(cuid())
+  name           String?
+  email          String    @unique
+  emailVerified  DateTime?
+  image          String?
+  password       String?
+  role           String    @default("USER") // USER | ADMIN
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  accounts       Account[]
+  sessions       Session[]
+  purchases      Purchase[]
+  progress       UserProgress[]
+  emailLogs      EmailLog[]
+  bookings       Booking[]
+}
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String?
+  access_token      String?
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String?
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+}
+
+// ============================================
+// BUSINESS MODELS
+// ============================================
+
+model Package {
+  id              String   @id @default(cuid())
+  title           String
+  slug            String   @unique
+  description     String
+  longDescription String?
+  type            String   // FREE_RESOURCE | COURSE | ONE_ON_ONE | GROUP_WORKSHOP
+  price           Float    @default(0)
+  currency        String   @default("USD")
+  isActive        Boolean  @default(true)
+  isFeatured      Boolean  @default(false)
+  features        String?  // JSON array of feature strings
+  imageUrl        String?
+  order           Int      @default(0)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  resources  Resource[]
+  purchases  Purchase[]
+  progress   UserProgress[]
+}
+
+model Resource {
+  id               String   @id @default(cuid())
+  title            String
+  description      String?
+  type             String   // PDF | GUIDE | TEMPLATE | LINK | OTHER
+  fileUrl          String?
+  fileName         String?
+  fileSize         Int?
+  isEmailDelivered Boolean  @default(false)
+  order            Int      @default(0)
+  createdAt        DateTime @default(now())
+
+  packageId String
+  package   Package @relation(fields: [packageId], references: [id], onDelete: Cascade)
+}
+
+model Purchase {
+  id               String   @id @default(cuid())
+  status           String   @default("COMPLETED") // PENDING | COMPLETED | REFUNDED
+  stripePaymentId  String?
+  stripeSessionId  String?
+  amount           Float    @default(0)
+  currency         String   @default("USD")
+  purchasedAt      DateTime @default(now())
+  expiresAt        DateTime?
+
+  userId    String
+  user      User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  packageId String
+  package   Package @relation(fields: [packageId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, packageId])
+}
+
+model UserProgress {
+  id                 String   @id @default(cuid())
+  status             String   @default("NOT_STARTED") // NOT_STARTED | IN_PROGRESS | COMPLETED
+  completedResources String?  // JSON array of resource IDs
+  notes              String?
+  updatedAt          DateTime @updatedAt
+
+  userId    String
+  user      User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  packageId String
+  package   Package @relation(fields: [packageId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, packageId])
+}
+
+model EmailLog {
+  id       String   @id @default(cuid())
+  type     String   // WELCOME | PURCHASE_CONFIRMATION | RESOURCE_DELIVERY | MARKETING | REMINDER
+  subject  String
+  resendId String?
+  status   String   @default("SENT") // SENT | FAILED | BOUNCED
+  metadata String?  // JSON metadata
+  sentAt   DateTime @default(now())
+
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+// ============================================
+// SCHEDULING MODELS
+// ============================================
+
+model SessionSlot {
+  id          String   @id @default(cuid())
+  title       String
+  description String?
+  type        String   // ONE_ON_ONE | GROUP_WORKSHOP
+  dateTime    DateTime
+  duration    Int      @default(60) // minutes
+  capacity    Int      @default(1)  // 1 for 1-on-1, more for group
+  meetingLink String?  // Google Meet / Zoom link
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  bookings Booking[]
+}
+
+model Booking {
+  id        String   @id @default(cuid())
+  status    String   @default("CONFIRMED") // CONFIRMED | CANCELLED
+  notes     String?  // User's notes/questions for the session
+  bookedAt  DateTime @default(now())
+
+  userId        String
+  user          User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  sessionSlotId String
+  sessionSlot   SessionSlot @relation(fields: [sessionSlotId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, sessionSlotId])
+}
